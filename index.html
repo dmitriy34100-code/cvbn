@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GBS Market 2026 - Photo Scan</title>
+    <!-- Библиотека для анализа фото (без видеопотока) -->
+    <script src="https://cdn.jsdelivr.net"></script>
+    <script src="https://cdn.jsdelivr.net"></script>
+    <style>
+        body { font-family: sans-serif; background: #f0f2f5; margin: 0; display: flex; justify-content: center; padding-top: 20px; }
+        .screen { display: none; width: 100%; max-width: 450px; background: white; min-height: 90vh; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); box-sizing: border-box; }
+        .active { display: flex; flex-direction: column; }
+        
+        h1 { text-align: center; color: #007bff; }
+        .scan-btn { background: #e67e22; color: white; padding: 20px; font-size: 18px; border: none; border-radius: 12px; cursor: pointer; margin: 10px 0; font-weight: bold; width: 100%; }
+        
+        .btn { width: 100%; padding: 15px; margin: 5px 0; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; }
+        .btn-blue { background: #007bff; color: white; }
+        .btn-green { background: #28a745; color: white; }
+        .btn-gray { background: #6c757d; color: white; }
+
+        input { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; font-size: 18px; text-align: center; }
+        .receipt { border: 1px solid #ddd; padding: 15px; height: 180px; overflow-y: auto; background: #fdfdfd; font-family: monospace; margin: 15px 0; }
+        .total { font-size: 32px; text-align: right; color: #dc3545; font-weight: bold; }
+        #preview { width: 100%; height: 150px; object-fit: contain; background: #eee; border-radius: 10px; display: none; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+    <!-- ЭКРАН 1: МЕНЮ -->
+    <div id="scr-menu" class="screen active">
+        <h1>🛒 GBS MARKET 2026</h1>
+        <button class="btn btn-blue" onclick="nav('scr-add')">1. ДОБАВИТЬ ТОВАР</button>
+        <button class="btn btn-blue" onclick="nav('scr-cash')">2. НАЧАТЬ ПРОБИВАТЬ</button>
+    </div>
+
+    <!-- ЭКРАН 2: ДОБАВЛЕНИЕ -->
+    <div id="scr-add" class="screen">
+        <h1>ДОБАВЛЕНИЕ</h1>
+        <!-- Скрытый вход для камеры -->
+        <input type="file" id="file-add" accept="image/*" capture="environment" style="display:none">
+        <button class="scan-btn" onclick="document.getElementById('file-add').click()">📸 СФОТОГРАФИРОВАТЬ КОД</button>
+        <img id="preview-add" src="" style="width:100%; height:100px; display:none; object-fit:contain">
+        
+        <input type="text" id="add-code" placeholder="Код товара" readonly>
+        <input type="text" id="add-name" placeholder="Название товара">
+        <input type="number" id="add-price" placeholder="Цена (руб)">
+        
+        <button class="btn btn-green" onclick="saveProduct()">СОХРАНИТЬ</button>
+        <button class="btn btn-gray" onclick="nav('scr-menu')">НАЗАД</button>
+    </div>
+
+    <!-- ЭКРАН 3: КАССА -->
+    <div id="scr-cash" class="screen">
+        <h1>КАССА</h1>
+        <div class="receipt" id="receipt">Чек пуст</div>
+        <div class="total" id="total-val">0 ₽</div>
+        
+        <input type="file" id="file-cash" accept="image/*" capture="environment" style="display:none">
+        <button class="scan-btn" onclick="document.getElementById('file-cash').click()">📸 СФОТОГРАФИРОВАТЬ ТОВАР</button>
+        
+        <button class="btn btn-gray" onclick="nav('scr-menu')">ВЫХОД</button>
+    </div>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('kassa_photo_2026')) || {}; 
+        let cart = [];
+
+        function nav(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        // ОБРАБОТКА ФОТО
+        document.getElementById('file-add').onchange = (e) => processPhoto(e, 'add');
+        document.getElementById('file-cash').onchange = (e) => processPhoto(e, 'cash');
+
+        function processPhoto(event, mode) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(res) {
+                const img = new Image();
+                img.onload = function() {
+                    // Используем Quagga для распознавания штрих-кода на статичном фото
+                    Quagga.decodeSingle({
+                        src: res.target.result,
+                        numOfWorkers: 0,
+                        decoder: { readers: ["ean_reader", "ean_8_reader", "code_128_reader"] },
+                        locate: true
+                    }, function(result) {
+                        if(result && result.codeResult) {
+                            const code = result.codeResult.code;
+                            if (mode === 'add') {
+                                document.getElementById('add-code').value = code;
+                                alert("Код считан: " + code);
+                            } else {
+                                if (db[code]) {
+                                    cart.push(db[code]);
+                                    updateUI();
+                                    alert("Добавлено: " + db[code].name);
+                                } else {
+                                    alert("Код " + code + " не найден в базе!");
+                                }
+                            }
+                        } else {
+                            alert("Не удалось распознать код. Сфотографируйте четче и ближе!");
+                        }
+                    });
+                };
+                img.src = res.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function saveProduct() {
+            const c = document.getElementById('add-code').value;
+            const n = document.getElementById('add-name').value;
+            const p = document.getElementById('add-price').value;
+            if (c && n && p) {
+                db[c] = { name: n, price: parseFloat(p) };
+                localStorage.setItem('kassa_photo_2026', JSON.stringify(db));
+                alert("Товар сохранен!");
+                nav('scr-menu');
+            } else {
+                alert("Сделайте фото кода и заполните поля!");
+            }
+        }
+
+        function updateUI() {
+            const res = document.getElementById('receipt');
+            const tot = document.getElementById('total-val');
+            let sum = cart.reduce((s, i) => s + i.price, 0);
+            res.innerHTML = cart.length ? cart.map(i => `<div>• ${i.name} - ${i.price}₽</div>`).join('') : "Чек пуст";
+            tot.innerText = sum + " ₽";
+        }
+    </script>
+</body>
+</html>
+
